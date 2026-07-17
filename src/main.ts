@@ -8,6 +8,7 @@ import { DemoSource } from "./camera/DemoSource";
 import { FrameProcessor } from "./camera/FrameProcessor";
 import { Simulation } from "./sim/Simulation";
 import { ParticlePoints } from "./render/ParticlePoints";
+import { Background } from "./render/Background";
 import { Post } from "./render/Post";
 
 // --- persistent scene objects ----------------------------------------------
@@ -30,6 +31,9 @@ controls.enableDamping = true;
 controls.dampingFactor = 0.08;
 controls.target.set(0, 0, 0);
 
+const background = new Background(config);
+scene.add(background.mesh);
+
 const post = new Post(renderer, scene, camera, config);
 
 // --- pipeline state ---------------------------------------------------------
@@ -51,7 +55,7 @@ function showError(msg: string): void {
 // --- pipeline lifecycle -----------------------------------------------------
 function teardownPipeline(): void {
   if (particles) {
-    scene.remove(particles.points);
+    scene.remove(particles.mesh);
     particles.dispose();
     particles = null;
   }
@@ -78,7 +82,7 @@ function buildPipeline(): void {
 
   sim = new Simulation(renderer, size, config, aspect);
   particles = new ParticlePoints(size, config, aspect);
-  scene.add(particles.points);
+  scene.add(particles.mesh);
 
   if (!sim.supported) {
     config.physics = false; // static depth cloud fallback (no float render targets)
@@ -107,6 +111,7 @@ function frame(): void {
   if (source && frameProc && source.consumeNewFrame()) frameProc.process();
 
   controls.update();
+  background.update(time, config);
 
   if (sim && particles && frameProc && source) {
     const canPhysics = sim.supported && config.physics;
@@ -125,13 +130,16 @@ function frame(): void {
     u.uLumaTex.value = frameProc.curLuma;
     u.uColorTex.value = source.texture;
     u.uMirror.value = config.mirror ? 1 : 0;
-    u.uBasePx.value = config.basePointPx;
+    u.uGrainLen.value = config.grainLength;
     u.uSizeGain.value = config.sizeGain;
+    u.uSizeJitter.value = config.sizeJitter;
     u.uDepthScale.value = config.depthScale;
     u.uSpread.value = config.spread;
     u.uAspect.value = source.aspect();
+    u.uLayerSpacing.value = config.layerSpacing;
+    u.uLayerStagger.value = config.layerStagger;
+    u.uLayerFalloff.value = config.layerFalloff;
     u.uPalette.value = config.palette;
-    u.uTime.value = time;
     u.uExposure.value = config.exposure;
   }
 
@@ -149,7 +157,7 @@ function onResize(): void {
   renderer.setPixelRatio(pr);
   renderer.setSize(w, h);
   post.setSize(w, h, pr);
-  if (particles) particles.uniforms.uPixelRatio.value = pr;
+  background.setAspect(w / h);
 }
 window.addEventListener("resize", onResize);
 
@@ -182,6 +190,7 @@ import.meta.hot?.dispose(() => {
   window.removeEventListener("resize", onResize);
   teardownPipeline();
   source?.dispose();
+  background.dispose();
   controls.dispose();
   post.dispose();
   renderer.dispose();
